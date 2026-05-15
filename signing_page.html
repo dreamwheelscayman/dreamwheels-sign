@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DreamWheels Cayman — Agreement Signing</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{font-family:Arial,sans-serif;background:#f8faff;min-height:100vh;}
+  .wrap{max-width:700px;margin:0 auto;padding:12px;}
+  .btn{display:inline-block;padding:12px 20px;border:none;border-radius:10px;font-size:13pt;font-weight:700;cursor:pointer;width:100%;text-align:center;margin-bottom:10px;}
+  .btn-primary{background:#1a3a5c;color:#fff;}
+  .btn-success{background:#16a34a;color:#fff;}
+  canvas{display:block;width:100%;touch-action:none;}
+  label{display:flex;gap:10px;align-items:flex-start;font-size:10.5pt;color:#374151;cursor:pointer;margin-bottom:16px;}
+  input[type=checkbox]{margin-top:3px;flex-shrink:0;width:18px;height:18px;}
+  .error{background:#fff0f0;border:1px solid #fca5a5;color:#dc2626;padding:16px;border-radius:8px;text-align:center;}
+  .success{background:#f0fdf4;border:1px solid #86efac;color:#166534;padding:30px;border-radius:8px;text-align:center;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div style="background:#1a3a5c;border-radius:12px 12px 0 0;padding:16px 22px;display:flex;justify-content:space-between;align-items:center;">
+    <div>
+      <div style="font-size:18pt;font-weight:800;color:#fff;">DreamWheels Cayman</div>
+      <div style="width:30px;height:2px;background:#e8a020;margin:5px 0;"></div>
+      <div style="font-size:9.5pt;color:#a8c4e0;">Vehicle Agreement — Please read and sign</div>
+    </div>
+  </div>
+  <div style="background:#e8a020;padding:8px 22px;text-align:center;">
+    <div style="font-size:11pt;font-weight:700;color:#fff;letter-spacing:2px;text-transform:uppercase;" id="sign-title">Loading...</div>
+  </div>
+
+  <div id="status-msg"></div>
+
+  <div id="agreement-area" style="display:none;">
+    <iframe id="sign-body" style="background:#fff;border:1px solid #e5e7eb;border-top:none;width:100%;height:55vh;min-height:300px;display:block;" frameborder="0"></iframe>
+
+    <div style="background:#fff;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 12px 12px;padding:18px;" id="sign-form">
+      <div style="font-size:12pt;font-weight:700;color:#1a3a5c;margin-bottom:14px;">Sign below to confirm your agreement</div>
+      <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+        <button onclick="setMode('draw')" id="btn-draw" style="font-size:11pt;padding:6px 16px;background:#1a3a5c;color:#fff;border:none;border-radius:8px;cursor:pointer;">✍️ Draw</button>
+        <button onclick="setMode('type')" id="btn-type" style="font-size:11pt;padding:6px 16px;cursor:pointer;border:1px solid #ccc;border-radius:8px;background:#fff;">⌨️ Type name</button>
+        <button onclick="clearSig()" style="font-size:11pt;padding:6px 16px;cursor:pointer;border:1px solid #ccc;border-radius:8px;background:#fff;">🗑 Clear</button>
+      </div>
+      <div id="draw-pad" style="border:2px dashed #93c5fd;border-radius:8px;background:#f8faff;margin-bottom:12px;position:relative;">
+        <canvas id="sig-canvas" width="640" height="120"></canvas>
+        <div id="sig-ph" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:11pt;color:#93c5fd;pointer-events:none;">Draw signature here with finger or mouse</div>
+      </div>
+      <div id="type-pad" style="display:none;margin-bottom:12px;">
+        <input id="typed-name" type="text" placeholder="Type your full name as signature" style="width:100%;padding:12px;font-size:14pt;border:2px solid #93c5fd;border-radius:8px;font-family:Georgia,serif;">
+      </div>
+      <label>
+        <input type="checkbox" id="agree-check">
+        <span>I confirm I have read and fully agree to all terms of this agreement. I understand this constitutes a legally binding electronic signature under the Electronic Transactions Law of the Cayman Islands.</span>
+      </label>
+      <button class="btn btn-primary" onclick="submitSig()">✅ Submit Signature</button>
+    </div>
+
+    <div id="sign-done" style="display:none;" class="success">
+      <div style="font-size:48px;margin-bottom:12px;">✅</div>
+      <div style="font-size:16pt;font-weight:700;margin-bottom:8px;">Agreement Signed</div>
+      <div style="font-size:11pt;">Thank you! Your signed agreement has been recorded securely. DreamWheels Cayman will be in touch shortly.</div>
+    </div>
+  </div>
+</div>
+
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyDjOBChC9GgfvC6YZht0bVN98Jww82zBVc",
+  authDomain: "dreamwheels-dashboard.firebaseapp.com",
+  projectId: "dreamwheels-dashboard",
+  storageBucket: "dreamwheels-dashboard.firebasestorage.app",
+  messagingSenderId: "736325020927",
+  appId: "1:736325020927:web:c12ff0f89fe770713270ca"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+let _req = null, _mode = "draw", _drawing = false, _lastX = 0, _lastY = 0;
+
+function showStatus(msg, isError) {
+  const el = document.getElementById("status-msg");
+  el.innerHTML = `<div class="${isError?"error":"success"}" style="margin-top:0;border-radius:0;">${msg}</div>`;
+}
+
+// Load signing request from Firebase
+async function loadRequest() {
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get("sign");
+  if(!token) {
+    showStatus("No signing token found. Please use the link sent to you.", true);
+    document.getElementById("sign-title").textContent = "Invalid Link";
+    return;
+  }
+
+  try {
+    // Load DB from Firebase
+    const snap = await db.collection("autobiz").doc("main").get();
+    if(!snap.exists) { showStatus("Could not load agreement data.", true); return; }
+    const data = JSON.parse(snap.data().data);
+
+    const req = (data.signedAgreements||[]).find(s=>s.id===token);
+    if(!req) { showStatus("This signing link is invalid or has expired. Please contact DreamWheels Cayman.", true); document.getElementById("sign-title").textContent = "Invalid Link"; return; }
+
+    if(req.status==="signed") {
+      document.getElementById("sign-title").textContent = "Already Signed";
+      document.getElementById("agreement-area").style.display = "block";
+      document.getElementById("sign-form").style.display = "none";
+      document.getElementById("sign-done").style.display = "block";
+      return;
+    }
+
+    if(new Date(req.expiresAt) < new Date()) {
+      showStatus("This signing link has expired. Please contact DreamWheels Cayman for a new link.", true);
+      document.getElementById("sign-title").textContent = "Link Expired";
+      return;
+    }
+
+    _req = req;
+    const typeName = req.type==="rental"?"Rental":req.type==="lease"?"Lease":"Sales";
+    document.getElementById("sign-title").textContent = `Vehicle ${typeName} Agreement`;
+    document.getElementById("agreement-area").style.display = "block";
+
+    // Build agreement HTML from stored text
+    const iframe = document.getElementById("sign-body");
+    const co = data.company||{};
+    const agreementHTML = buildAgreementPage(req, co, data);
+    const doc = iframe.contentDocument||iframe.contentWindow.document;
+    doc.open(); doc.write(agreementHTML); doc.close();
+
+    initCanvas();
+  } catch(e) {
+    showStatus("Error loading agreement: "+e.message, true);
+  }
+}
+
+function buildAgreementPage(req, co, data) {
+  const tx = (data.transactions||[]).find(t=>t.id===req.txId)||{};
+  const cust = (data.customers||[]).find(c=>c.id===tx.customerId)||{};
+  const car = (data.cars||[]).find(c=>c.id===tx.carId)||{};
+  const SEP = "━".repeat(56);
+
+  // Fill placeholders in agreement text
+  let text = req.agreementText||"";
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    body{font-family:Arial,sans-serif;font-size:10.5pt;color:#222;margin:0;padding:20px;}
+    h3{font-size:11pt;font-weight:700;color:#1a3a5c;margin:16px 0 6px;text-transform:uppercase;letter-spacing:0.5px;}
+    hr{border:none;border-top:1.5px solid #1a3a5c;margin:12px 0;}
+    p{margin:4px 0;line-height:1.65;}
+    .header{background:#1a3a5c;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;margin:-20px -20px 0;}
+    .title-bar{background:#e8a020;padding:8px 20px;text-align:center;margin:0 -20px 20px;}
+    @media(max-width:600px){body{padding:10px;}.header{margin:-10px -10px 0;}.title-bar{margin:0 -10px 14px;}}
+  </style></head><body>
+  <div class="header">
+    <div>
+      <div style="font-size:16pt;font-weight:800;color:#fff;">${co.name||"DreamWheels Cayman"}</div>
+      <div style="width:30px;height:2px;background:#e8a020;margin:5px 0;"></div>
+      <div style="font-size:9pt;color:#a8c4e0;">${co.address||""} ${co.phone?"· "+co.phone:""}</div>
+    </div>
+    ${co.logo?`<img src="${co.logo}" style="max-height:60px;object-fit:contain;background:rgba(255,255,255,0.1);border-radius:6px;padding:5px;">`:``}
+  </div>
+  <div class="title-bar"><div style="font-size:11pt;font-weight:700;color:#fff;letter-spacing:2px;text-transform:uppercase;">Vehicle ${req.type==="rental"?"Rental":req.type==="lease"?"Lease":"Sales"} Agreement</div></div>
+  <pre style="white-space:pre-wrap;font-family:Arial,sans-serif;font-size:10.5pt;line-height:1.7;">${text}</pre>
+  </body></html>`;
+}
+
+function setMode(m) {
+  _mode = m;
+  document.getElementById("draw-pad").style.display = m==="draw"?"":"none";
+  document.getElementById("type-pad").style.display = m==="type"?"":"none";
+  document.getElementById("btn-draw").style.cssText = m==="draw"?"font-size:11pt;padding:6px 16px;background:#1a3a5c;color:#fff;border:none;border-radius:8px;cursor:pointer;":"font-size:11pt;padding:6px 16px;cursor:pointer;border:1px solid #ccc;border-radius:8px;background:#fff;";
+  document.getElementById("btn-type").style.cssText = m==="type"?"font-size:11pt;padding:6px 16px;background:#1a3a5c;color:#fff;border:none;border-radius:8px;cursor:pointer;":"font-size:11pt;padding:6px 16px;cursor:pointer;border:1px solid #ccc;border-radius:8px;background:#fff;";
+}
+
+function clearSig() {
+  const c = document.getElementById("sig-canvas");
+  c.getContext("2d").clearRect(0,0,c.width,c.height);
+  document.getElementById("sig-ph").style.display = "";
+  document.getElementById("typed-name").value = "";
+}
+
+function initCanvas() {
+  const canvas = document.getElementById("sig-canvas");
+  const ctx = canvas.getContext("2d");
+  ctx.strokeStyle = "#1a3a5c"; ctx.lineWidth = 2.5; ctx.lineCap = "round"; ctx.lineJoin = "round";
+
+  function pos(e) {
+    const r = canvas.getBoundingClientRect();
+    const sx = canvas.width/r.width, sy = canvas.height/r.height;
+    const cx = e.touches?e.touches[0].clientX:e.clientX;
+    const cy = e.touches?e.touches[0].clientY:e.clientY;
+    return {x:(cx-r.left)*sx, y:(cy-r.top)*sy};
+  }
+  canvas.addEventListener("mousedown", e=>{_drawing=true;const p=pos(e);_lastX=p.x;_lastY=p.y;ctx.beginPath();ctx.moveTo(_lastX,_lastY);document.getElementById("sig-ph").style.display="none";});
+  canvas.addEventListener("mousemove", e=>{if(!_drawing)return;const p=pos(e);ctx.lineTo(p.x,p.y);ctx.stroke();_lastX=p.x;_lastY=p.y;});
+  canvas.addEventListener("mouseup", ()=>_drawing=false);
+  canvas.addEventListener("touchstart", e=>{e.preventDefault();_drawing=true;const p=pos(e);_lastX=p.x;_lastY=p.y;ctx.beginPath();ctx.moveTo(_lastX,_lastY);document.getElementById("sig-ph").style.display="none";},{passive:false});
+  canvas.addEventListener("touchmove", e=>{e.preventDefault();if(!_drawing)return;const p=pos(e);ctx.lineTo(p.x,p.y);ctx.stroke();_lastX=p.x;_lastY=p.y;},{passive:false});
+  canvas.addEventListener("touchend", ()=>_drawing=false);
+}
+
+async function submitSig() {
+  if(!_req) return;
+  if(!document.getElementById("agree-check").checked) { alert("Please tick the checkbox to confirm you agree to the terms."); return; }
+
+  let sigImage = "";
+  if(_mode==="draw") {
+    const canvas = document.getElementById("sig-canvas");
+    const data = canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data;
+    if(!Array.from(data).some((v,i)=>i%4===3&&v>0)) { alert("Please draw your signature first."); return; }
+    sigImage = canvas.toDataURL("image/png");
+  } else {
+    const name = document.getElementById("typed-name").value.trim();
+    if(!name) { alert("Please type your full name."); return; }
+    const c = document.createElement("canvas"); c.width=400;c.height=80;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle="#fff";ctx.fillRect(0,0,400,80);
+    ctx.font="italic 36px Georgia,serif";ctx.fillStyle="#1a3a5c";ctx.textBaseline="middle";
+    ctx.fillText(name,20,40);
+    sigImage = c.toDataURL("image/png");
+  }
+
+  let ipAddress = "Not captured";
+  try { const r = await fetch("https://api.ipify.org?format=json"); ipAddress = (await r.json()).ip; } catch(e) {}
+
+  try {
+    // Load current DB, update the signing record, save back
+    const snap = await db.collection("autobiz").doc("main").get();
+    const dbData = JSON.parse(snap.data().data);
+    const idx = (dbData.signedAgreements||[]).findIndex(s=>s.id===_req.id);
+    if(idx>=0) {
+      dbData.signedAgreements[idx] = {
+        ...dbData.signedAgreements[idx],
+        status: "signed",
+        signedAt: new Date().toISOString(),
+        signatureImage: sigImage,
+        ipAddress,
+        userAgent: navigator.userAgent.includes("iPhone")?"iPhone / Safari":
+                   navigator.userAgent.includes("Android")?"Android / Chrome":
+                   navigator.userAgent.includes("iPad")?"iPad / Safari":"Desktop Browser"
+      };
+      // Add audit log entry
+      if(!dbData.auditLog) dbData.auditLog = [];
+      dbData.auditLog.push({
+        id: "audit_"+Date.now(),
+        ts: new Date().toISOString(),
+        user: dbData.signedAgreements[idx].customerName||"Customer",
+        username: "customer",
+        type: "transaction",
+        action: "Signed",
+        detail: `Agreement signed by ${dbData.signedAgreements[idx].customerName||"customer"}`,
+        recordId: _req.txId
+      });
+      await db.collection("autobiz").doc("main").set({data: JSON.stringify(dbData), ts: Date.now()});
+    }
+    document.getElementById("sign-form").style.display = "none";
+    document.getElementById("sign-done").style.display = "block";
+  } catch(e) {
+    alert("Error saving signature: "+e.message+". Please try again.");
+  }
+}
+
+loadRequest();
+</script>
+</body>
+</html>
